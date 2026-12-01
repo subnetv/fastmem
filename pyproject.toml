@@ -1,7 +1,4 @@
 [build-system]
-# setuptools rather than hatchling: the C extension has to be compiled and
-# hatchling cannot do that, so pip install -e . would silently skip
-# _fastmem. setuptools is pinned to >=64 for the license handling below.
 requires = ["setuptools>=64", "wheel"]
 build-backend = "setuptools.build_meta"
 
@@ -11,15 +8,6 @@ version = "0.1.1"
 description = "High-performance process memory reading for Windows (reverse engineering, debugging, forensics)"
 readme = "README.md"
 requires-python = ">=3.9"
-# The licence is declared exactly once, as a plain PEP 621 string.
-#   * license-files would be read by setuptools >= 77 as the PEP 639
-#     spelling of this same key, which then trips "must be valid exactly
-#     by one definition, 2 matches found" on the runner.
-#   * a "License :: OSI Approved :: MIT License" classifier is rejected by
-#     setuptools >= 77 as superseded ("License classifiers have been
-#     superseded by license expressions").
-# The plain string is the form both the old and the new setuptools accept.
-# LICENSE itself still ships in the sdist through MANIFEST.in.
 license = "MIT"
 authors = [{ name = "wh1letr0e" }]
 keywords = [
@@ -57,13 +45,12 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/slitter-tech/fastmem"
-Repository = "https://github.com/slitter-tech/fastmem"
-Issues = "https://github.com/slitter-tech/fastmem/issues"
-Changelog = "https://github.com/slitter-tech/fastmem/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/subnetv/fastmem"
+Repository = "https://github.com/subnetv/fastmem"
+Issues = "https://github.com/subnetv/fastmem/issues"
+Changelog = "https://github.com/subnetv/fastmem/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
-# The C extension is declared in setup.py; here only the package layout.
 package-dir = { "" = "src" }
 zip-safe = false
 
@@ -74,19 +61,7 @@ where = ["src"]
 fastmem = ["*.c", "*.pyd"]
 
 [tool.cibuildwheel]
-# The point of this table is that nobody has to install a compiler. Every
-# supported interpreter gets a prebuilt wheel, and only platforms that
-# cannot be covered here fall back to the sdist.
 build = "cp39-* cp310-* cp311-* cp312-* cp313-*"
 skip = "*-musllinux_* *-manylinux*"
 
-# The functional suite spawns helper processes and measures timings, which
-# does not belong in a packaging smoke test. Assert the thing that matters
-# here: the extension is present, not silently absent because the compiler
-# was missing.
 test-command = "python -c \"import fastmem, fastmem.backend as b; assert b.HAVE_C, 'extension missing from wheel'; print(b.backend_name())\""
-
-# No [tool.cibuildwheel.environment] on purpose: the target architecture is
-# passed by the workflow as FASTMEM_BUILD_ARCH. cibuildwheel sets several
-# environment variables of its own and a fixed value here would be inherited
-# by every cross-compile leg and silently build the wrong binary.
