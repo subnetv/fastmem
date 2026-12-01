@@ -15,7 +15,7 @@ in the repository secrets.
    | Field | Value |
    |---|---|
    | PyPI project name | `fastmem` |
-   | Owner | `slitter-tech` |
+   | Owner | `subnetv` |
    | Repository name | `fastmem` |
    | Workflow name | `publish.yml` |
    | Environment name | `pypi` |
