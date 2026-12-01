@@ -4,7 +4,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/fastmem.svg)](https://pypi.org/project/fastmem/)
 [![Python](https://img.shields.io/pypi/pyversions/fastmem.svg)](https://pypi.org/project/fastmem/)
-[![CI](https://github.com/slitter-tech/fastmem/actions/workflows/ci.yml/badge.svg)](https://github.com/slitter-tech/fastmem/actions/workflows/ci.yml)
+[![CI](https://github.com/subnetv/fastmem/actions/workflows/ci.yml/badge.svg)](https://github.com/subnetv/fastmem/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Быстрое чтение памяти процессов Windows. Только `ctypes` и стандартная
@@ -31,7 +31,7 @@ pip install fastmem
 Из исходников, с локальной сборкой C-расширения:
 
 ```bash
-git clone https://github.com/slitter-tech/fastmem.git
+git clone https://github.com/subnetv/fastmem.git
 cd fastmem
 pip install -e .
 ```
@@ -308,8 +308,7 @@ python -m tests.benchmarks --foreign  # бенчмарки, чужой проц�
 `WindowsSdkDir` и типовые расположения, включая `G:\Windows Kits\10`. На
 некоторых сборках Python нет `pythonXY.lib` (сборка без
 `Py_ENABLE_SHARED`) — тогда импортовая библиотека генерируется из
-таблицы экспортов DLL через
-`dumpbin` и `lib.exe`.
+таблицы экспортов DLL через `dumpbin` и `lib.exe`.
 
 Переменная `FASTMEM_BUILD_ARCH` со значением `x86` или `arm64` включает
 кросс-компиляцию с x64-машины — так CI собирает все три архитектуры на
