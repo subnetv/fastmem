@@ -4,7 +4,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/fastmem.svg)](https://pypi.org/project/fastmem/)
 [![Python](https://img.shields.io/pypi/pyversions/fastmem.svg)](https://pypi.org/project/fastmem/)
-[![CI](https://github.com/slitter-tech/fastmem/actions/workflows/ci.yml/badge.svg)](https://github.com/slitter-tech/fastmem/actions/workflows/ci.yml)
+[![CI](https://github.com/subnetv/fastmem/actions/workflows/ci.yml/badge.svg)](https://github.com/subnetv/fastmem/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 High-performance process memory reading for Windows. Pure `ctypes` and the
@@ -31,7 +31,7 @@ pip install fastmem
 From source, with a local C extension build:
 
 ```bash
-git clone https://github.com/slitter-tech/fastmem.git
+git clone https://github.com/subnetv/fastmem.git
 cd fastmem
 pip install -e .
 ```
@@ -126,10 +126,6 @@ with Process(pid) as p:
         blob = p.read_region(reg.base, reg.size, or_none=True)
         if blob:
             scan(blob)
-
-    # stream a large region instead of holding it in memory
-    for chunk in p.read_region(base, size, chunks=1 << 20):
-        scan(chunk)
 ```
 
 ### Search
