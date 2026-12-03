@@ -1341,6 +1341,14 @@ one_or(PyObject *self, PyObject *args)
     if (!PyArg_ParseTuple(args, "KKnw*", &handle, &addr, &size, &out))
         return NULL;
 
+    /* one() rejects this in its buffer check; one_or must not pass a
+     * negative size to ReadProcessMemory, where it becomes a huge SIZE_T. */
+    if (size < 0) {
+        PyBuffer_Release(&out);
+        PyErr_SetString(PyExc_BufferError, "size must be non-negative");
+        return NULL;
+    }
+
     if (size > ONE_SCRATCH) {
         owned = (unsigned char *)PyMem_Malloc((size_t)size);
         if (!owned) {

@@ -17,6 +17,8 @@ import subprocess
 import sys
 import threading
 import time
+from itertools import islice
+from unittest import mock
 
 from fastmem import (
     SCRATCH_SIZE,
@@ -349,6 +351,16 @@ def test_regions():
         except ReadMemoryError:
             pass
         ok("read_region: exact, or_none, oversized raises")
+        failed = list(p.read_region(0, 16, chunks=8, or_none=True))
+        assert failed == [None, None]
+
+        try:
+            list(p.read_region(0, 16, chunks=8))
+            raise AssertionError("expected ReadMemoryError")
+        except ReadMemoryError:
+            pass
+
+        ok("chunked read failures are no longer silently ignored")
 
         # field is 784 bytes, so a 256-byte chunking gives 256,256,256,16
         chunks = list(p.read_region(faddr, len(field), chunks=256))
@@ -450,6 +462,87 @@ def test_regions():
         assert reg.contains(0x1000) is True
         assert p.query(0xFFFFFFFFFFFFFFFF) is None
         ok("query(): region by address, None outside the address space")
+    print()
+
+
+# ---------------------------------------------------------------------------
+# Chunked region reads
+# ---------------------------------------------------------------------------
+
+def test_chunked_region_reads():
+    """Block tiling, termination, or_none and real error reporting."""
+    print(SEP)
+    print("CHUNKED REGION READS")
+    print(SEP)
+
+    import fastmem
+
+    # The exception must be the exact public class with its documented
+    # hierarchy, otherwise callers catching fastmem.ReadMemoryError miss it.
+    assert fastmem.ReadMemoryError is ReadMemoryError
+    assert issubclass(ProcessTerminatedError, ReadMemoryError)
+    assert issubclass(ProcessClosedError, ReadMemoryError)
+
+    payload = bytes(range(256)) * 4         # 1024 bytes
+    _keep_payload, addr = cbuf(payload)
+
+    with Process(os.getpid()) as p:
+        # Bounded consumption: a stalled offset would hang forever inside
+        # list(), here it fails as soon as an extra block appears.
+        parts = list(islice(
+            p.read_region(addr, len(payload), chunks=64),
+            len(payload) // 64 + 2,
+        ))
+        assert len(parts) == 16, "generator did not stop after 16 blocks"
+        assert all(len(b) == 64 for b in parts)
+        assert b"".join(parts) == payload
+        ok("64-byte chunks tile 1024 bytes and terminate")
+
+        # The last block keeps exactly the remaining bytes.
+        tail = list(islice(p.read_region(addr, 100, chunks=32), 10))
+        assert [len(b) for b in tail] == [32, 32, 32, 4], tail
+        assert b"".join(tail) == payload[:100]
+        ok("last partial block has the remaining size")
+
+        one = list(p.read_region(addr, 7, chunks=4096))
+        assert one == [payload[:7]]
+        assert list(p.read_region(addr, 0, chunks=8)) == []
+        ok("chunk larger than range and size=0 are handled")
+
+        # Real failing address: the code must come from the ctypes call,
+        # not from the stale slot of the loaded C extension.
+        try:
+            list(p.read_region(0, 16, chunks=8))
+            raise AssertionError("expected ReadMemoryError")
+        except ReadMemoryError as exc:
+            assert exc.size == 8 and exc.address in (0, 8), exc.args
+            assert exc.code != 0, "Windows error code was masked as 0"
+            print("  chunked failure: address=0x{:X} code={}".format(
+                exc.address, exc.code))
+        ok("bad chunk raises ReadMemoryError with the real Windows code")
+
+        # Deterministic hole in the middle. or_none yields None at the
+        # failed chunk and still advances to the following one.
+        base = 0x1000
+
+        def fake_rpm(handle, address, buf_addr, n, nread):
+            if address == base + 8:
+                ctypes.set_last_error(w.ERROR_PARTIAL_COPY)
+                return 0
+            ctypes.memmove(buf_addr, bytes([address & 0xFF]) * n, n)
+            return 1
+
+        with mock.patch.object(p, "_rpm", fake_rpm):
+            got = list(p.read_region(base, 20, chunks=8, or_none=True))
+            assert got == [b"\x00" * 8, None, b"\x10" * 4], got
+
+            try:
+                list(p.read_region(base, 20, chunks=8))
+                raise AssertionError("expected ReadMemoryError")
+            except ReadMemoryError as exc:
+                assert (exc.address, exc.size) == (base + 8, 8), exc.args
+                assert exc.code == w.ERROR_PARTIAL_COPY, exc.code
+        ok("or_none advances past a hole; otherwise the failing chunk raises")
     print()
 
 
@@ -1115,6 +1208,7 @@ TESTS = [
     test_read,
     test_batch,
     test_regions,
+    test_chunked_region_reads,
     test_errors,
     test_foreign,
     test_threads,

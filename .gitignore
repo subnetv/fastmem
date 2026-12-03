@@ -49,3 +49,6 @@ desktop.ini
 # Logs and local secrets
 *.log
 .env
+
+# Local helper scripts
+commit.py

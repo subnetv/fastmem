@@ -204,6 +204,7 @@ PAGE_EXECUTE = 0x10
 PAGE_EXECUTE_READ = 0x20
 PAGE_EXECUTE_READWRITE = 0x40
 PAGE_EXECUTE_WRITECOPY = 0x80
+PAGE_GUARD = 0x100
 
 # Protection values that grant at least PROTECT_READ
 PROT_READABLE = frozenset(
@@ -216,6 +217,17 @@ PROT_READABLE = frozenset(
         PAGE_EXECUTE_WRITECOPY,
     )
 )
+
+
+def protect_readable(protect: int) -> bool:
+    """Whether ``protect`` grants read access.
+
+    Only the low byte names the access mode, so it is masked to ignore
+    PAGE_NOCACHE / PAGE_WRITECOMBINE. PAGE_GUARD is above that byte and is
+    checked separately: a guard page commonly has PAGE_READWRITE as its
+    base mode, but touching it raises an exception instead of reading.
+    """
+    return not (protect & PAGE_GUARD) and (protect & 0xFF) in PROT_READABLE
 
 
 def _define_mbi():

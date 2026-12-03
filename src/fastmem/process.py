@@ -150,7 +150,7 @@ class Region:
     @property
     def readable(self) -> bool:
         """True when the region is readable."""
-        return (self.protect & 0xFF) in w.PROT_READABLE
+        return w.protect_readable(self.protect)
 
     @property
     def is_image(self) -> bool:
@@ -519,14 +519,14 @@ class Process:
                     return fmt.unpack_from(buf_obj)[0]
                 if or_none:
                     return None
-                raise self._error(addr, size)
+                raise self._error(addr, size, backend.last_error())
         elif self._c_one_or is not None:
             got = self._c_one_or(handle, addr, size, buf_mv)
             if got is not None:
                 return got
             if or_none:
                 return None
-            raise self._error(addr, size)
+            raise self._error(addr, size, backend.last_error())
 
         # Pure Python path.
         #
@@ -536,7 +536,10 @@ class Process:
         if not self._rpm(handle, addr, buf_addr, size, None):
             if or_none:
                 return None
-            raise self._error(addr, size)
+            # This read went through ctypes: its per-thread error slot holds
+            # the real code. The extension's slot is stale whenever it is
+            # loaded but did not perform the failing call.
+            raise self._error(addr, size, _get_last_error())
 
         if fmt is not None:
             return fmt.unpack_from(self._buf)[0]
@@ -767,7 +770,7 @@ class Process:
             raise ProcessClosedError(base, size, 0)
 
         if chunks and chunks > 0:
-            return self._read_region_chunks(handle, base, size, chunks)
+            return self._read_region_chunks(handle, base, size, chunks, or_none)
         if size <= 0:
             return None if or_none else b""
 
@@ -779,7 +782,8 @@ class Process:
         if not self._rpm(handle, base, buf_addr, size, self._nread_ptr):
             if or_none:
                 return None
-            raise self._error(base, size)
+            # ctypes performs this read, so ctypes holds the error code.
+            raise self._error(base, size, _get_last_error())
         # bytes(memoryview) is cheaper than string_at: one copy, not two.
         return bytes(self._rbuf_mv[: nread.value or size])
 
@@ -799,17 +803,34 @@ class Process:
             self._rbuf_mv = memoryview(buf)
         return self._rbuf_addr
 
-    def _read_region_chunks(self, handle, base, size, chunk_size):
-        """Generator over fixed-size blocks of a region."""
+    def _read_region_chunks(self, handle, base, size, chunk_size, or_none=False):
+        """Generator over fixed-size blocks of a region.
+
+        Yields one block per failed chunk when ``or_none`` is set and keeps
+        advancing, so a hole in the region does not stop the scan. Otherwise
+        the first unreadable chunk raises :class:`ReadMemoryError`.
+        """
         if size <= 0:
             return
+
+        # _region_buf may reallocate the buffer, so take the view afterwards.
         buf_addr = self._region_buf(chunk_size)
         mv = self._rbuf_mv
         offset = 0
+
         while offset < size:
             n = chunk_size if size - offset > chunk_size else size - offset
-            if self._rpm(handle, base + offset, buf_addr, n, None):
+            addr = base + offset
+
+            if self._rpm(handle, addr, buf_addr, n, None):
                 yield bytes(mv[:n])
+            elif or_none:
+                yield None
+            else:
+                # ctypes holds the real Windows code for this failed call;
+                # the extension's slot is only valid for extension reads.
+                raise self._error(addr, n, _get_last_error())
+
             offset += n
 
     # ------------------------------------------------------------------
@@ -880,9 +901,7 @@ class Process:
             keep = True
             if committed_only and mbi.State != w.MEM_COMMIT:
                 keep = False
-            if keep and readable_only and (mbi.Protect & 0xFF) not in (
-                w.PROT_READABLE
-            ):
+            if keep and readable_only and not w.protect_readable(mbi.Protect):
                 keep = False
             if keep and span < min_size:
                 keep = False
@@ -944,14 +963,13 @@ class Process:
             base = reg.base
             remaining = reg.size
 
-            if chunk_size <= 0:
-                blob = self.read_region(base, remaining, or_none=True)
-                if blob:
-                    for off in _find_all(blob, pattern, align, base):
-                        yield base + off
-                        found += 1
-                        if limit and found >= limit:
-                            return
+            # ``chunk_size=0`` means "read the region whole". The loop is
+            # still used in that case: ReadProcessMemory can succeed with a
+            # short count, and treating that as the entire region would skip
+            # the rest of it. Advancing by the bytes actually returned also
+            # keeps the carried tail adjacent to the next read.
+            block = chunk_size if chunk_size > 0 else remaining
+            if block <= 0:
                 continue
 
             # Blocked read: carry needle-1 bytes so a match spanning two
@@ -960,7 +978,7 @@ class Process:
             tail = b""
             tail_addr = 0
             while offset < remaining:
-                n = chunk_size if remaining - offset > chunk_size \
+                n = block if remaining - offset > block \
                     else remaining - offset
                 blob = self.read_region(base + offset, n, or_none=True)
                 if blob:
@@ -981,6 +999,9 @@ class Process:
                     else:
                         tail = window
                         tail_addr = window_addr
+                    # The read may be shorter than requested; continue from
+                    # its real end rather than from the requested boundary.
+                    offset += len(blob)
                 else:
                     # An unreadable block leaves a hole. The tail from
                     # before it is no longer adjacent to what comes next,
@@ -988,18 +1009,27 @@ class Process:
                     # touched and invent matches in the seam.
                     tail = b""
                     tail_addr = 0
-                offset += n
+                    offset += n
 
     # ------------------------------------------------------------------
     # Errors
     # ------------------------------------------------------------------
 
-    def _error(self, address: int, size: int) -> ReadMemoryError:
-        """Build the exception. The message is formatted lazily in __str__."""
-        # backend.last_error() reads the extension's own slot when C is
-        # active; ctypes.get_last_error() cannot see into the extension and
-        # would report 0 for every failure.
-        code = backend.last_error()
+    def _error(
+        self,
+        address: int,
+        size: int,
+        code: Optional[int] = None,
+    ) -> ReadMemoryError:
+        """Build the exception. The message is formatted lazily in __str__.
+
+        ``code`` must be captured at the failing call site: reads made through
+        the extension and reads made through ctypes use different error slots.
+        Without it the extension's slot is reported even for a ctypes read,
+        which yields a bogus "Windows code 0" whenever both paths are active.
+        """
+        if code is None:
+            code = backend.last_error()
         if code in (w.ERROR_INVALID_HANDLE,):
             return ProcessTerminatedError(address, size, code)
         return ReadMemoryError(address, size, code)
