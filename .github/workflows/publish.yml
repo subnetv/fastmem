@@ -67,6 +67,34 @@ jobs:
           name: dist-${{ matrix.arch }}
           path: wheelhouse/*
 
+  # The wheels and the sdist cover the Python package. The standalone C
+  # library is built outside cibuildwheel, so it needs its own job to end up
+  # on the GitHub Release as well.
+  native-assets:
+    name: Standalone C library + C++ example
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build native library and example
+        run: python tools/build_native.py --example
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native
+          path: |
+            build/native/fastmem.dll
+            build/native/fastmem.lib
+            build/native/quickstart.exe
+
   publish:
     name: Publish to PyPI
     needs: build
@@ -92,8 +120,8 @@ jobs:
           skip-existing: true
 
   github-release:
-    name: Release notes
-    needs: [build, publish]
+    name: Release notes + all assets
+    needs: [build, publish, native-assets]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,6 +140,17 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
+
+      - name: Download native assets
+        uses: actions/download-artifact@v4
+        with:
+          name: native
+          path: native
+
+      - name: List what will be uploaded
+        run: |
+          ls -l dist
+          ls -l native
 
       - name: Extract section from CHANGELOG
         id: notes
@@ -133,5 +172,7 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: |
+            dist/*
+            native/*
           body_path: notes.md

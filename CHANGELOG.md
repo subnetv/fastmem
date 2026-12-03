@@ -4,6 +4,52 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-03
+
+Patch release that rolls back the line-ending-only commit left at the tip of
+`main` and ships the result. No runtime code, API or behaviour changed —
+the only functional change is the release packaging itself.
+
+### Reverted
+
+- `00e069e` **"fix critical information bugs"** has been reverted. It only
+  converted seven tracked text files from CRLF to LF; it did not fix any
+  functional bug. `pyproject.toml`, `README.md`, `README_RU.md`,
+  `RELEASE.md`, `CONTRIBUTING.md`, `.github/SECURITY.md` and `LICENSE` are
+  back to their pre-conversion state.
+- Python sources (`src/`), the C extension (`src/fastmem/_fastmem.c`) and
+  the standalone C library (`csrc/`) were **not** touched.
+
+### Changed
+
+- Version is now `0.1.2` in `pyproject.toml`. The C extension and the C
+  library read the same value from that file, so the wheel, the DLL and
+  `fastmem.__version__` all report `0.1.2`.
+- The GitHub Release for this tag carries every built artefact, including
+  the native C library and the C++ example (previously only wheels and the
+  sdist were attached).
+
+### Install / upgrade
+
+```bash
+python -m pip install --upgrade fastmem
+python -c "from fastmem import backend; print(backend.backend_name())"
+```
+
+`c-extension` means the compiled wheel was used; `python-ctypes` is the
+pure-Python fallback.
+
+### Assets in this release
+
+| Asset | Contents |
+|---|---|
+| `fastmem-0.1.2-cp3X-cp3X-win_amd64.whl` | C extension, x64, Python 3.9–3.13 |
+| `fastmem-0.1.2-cp3X-cp3X-win32.whl` | C extension, x86, Python 3.9–3.13 |
+| `fastmem-0.1.2-cp3X-cp3X-win_arm64.whl` | C extension, ARM64, Python 3.9–3.13 |
+| `fastmem-0.1.2.tar.gz` | sdist; builds the optional extension on install |
+| `fastmem.dll`, `fastmem.lib` | standalone C library and import library (x64) |
+| `quickstart.exe` | runnable C++ example using that library |
+
 ## [0.1.1] - 2026-10-23
 
 Correctness release. No API changes except the two documented below; every
@@ -173,5 +219,6 @@ Threading is documented as 2.57x at 4 workers, not the 1.11x it measured
 when the threads were built per call. Grouping still wins for dense
 addresses; threads are for addresses too spread out to merge.
 
+[0.1.2]: https://github.com/slitter-tech/fastmem/releases/tag/v0.1.2
 [0.1.1]: https://github.com/slitter-tech/fastmem/releases/tag/v0.1.1
 [0.1.0]: https://github.com/slitter-tech/fastmem/releases/tag/v0.1.0
